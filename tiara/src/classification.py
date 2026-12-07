@@ -13,11 +13,23 @@ import torch
 from tiara.src.prediction import Prediction, SingleResult
 from tiara.src.models import NNet1, NNet2
 from tiara.src.transformations import Transformer, TfidfWeighter
-from tiara.src.utilities import parse_params, chop, time_context_manager
+from tiara.src.utilities import (
+    parse_params,
+    chop,
+    reverse_complement,
+    time_context_manager,
+)
 
 
-def fun(seq, layer, transformer, fragment_len):
+def fun(seq, layer, transformer, fragment_len, both_strands=False):
+    """Represent the fragments of a sequence.
+
+    With both_strands=True the fragments of the reverse complement are added, so the mean prediction
+    over all fragments (Prediction.make_prediction) does not depend on the orientation of the sequence.
+    """
     chopped = chop(seq, fragment_len)
+    if both_strands:
+        chopped = chopped + chop(reverse_complement(seq), fragment_len)
     return transformer.transform(chopped)
 
 
@@ -40,6 +52,7 @@ class Classification:
         tfidf: List[str],
         threads: int = 1,
         models=(NNet1, NNet2),
+        both_strands: bool = True,
     ):
         """Init method.
 
@@ -53,8 +66,11 @@ class Classification:
                 refer to utilities.parse_params docstring for a specific example
             tfidf: a list of filepaths to tf-idf model
             models: an iterable of torch model classes describing model used
+            both_strands: classify each sequence using both strands (the sequence and its reverse complement),
+                so the result does not depend on the orientation of the sequence
         """
         self.threads = threads
+        self.both_strands = both_strands
         self.params = [
             parse_params(param) if isinstance(param, str) else param for param in params
         ]
@@ -116,7 +132,13 @@ class Classification:
         do = delayed(fun)
         executor = Parallel(n_jobs=self.threads)
         tasks = (
-            do(x[1], 0, self.predictors[0].transformer, self.params[0]["fragment_len"])
+            do(
+                x[1],
+                0,
+                self.predictors[0].transformer,
+                self.params[0]["fragment_len"],
+                self.both_strands,
+            )
             for x in seqs
         )
         cont_manager = (
@@ -157,6 +179,7 @@ class Classification:
                     1,
                     self.predictors[1].transformer,
                     self.params[1]["fragment_len"],
+                    self.both_strands,
                 )
                 for record in to_second_stage
             )
