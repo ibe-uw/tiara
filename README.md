@@ -88,6 +88,10 @@ in the first and second stage of classification are set to 0.65 and 0.6, respect
 The probabilities of belonging to individual classes are also written to 
 `out.txt`, thanks to `--probabilities` option.
 
+By default, each sequence is classified using both strands (the fragments of the sequence
+and of its reverse complement), so the result does not depend on the orientation of a contig.
+Use `--single_strand` to classify the given strand only, as in versions up to `1.0.3`.
+
 For more usage examples, go [here](docs/usage.md).
 
 ## Citation 

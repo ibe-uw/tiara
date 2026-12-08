@@ -3,7 +3,6 @@ import sys
 from collections import Counter
 import gzip
 
-
 minimum_sequence_length = 3000
 default_prob_cutoff = [0.65, 0.65]
 short_mapping = {
@@ -110,6 +109,7 @@ def main(test=None):
             params=params,
             tfidf=tfidfs,
             threads=args.threads,
+            both_strands=not args.single_strand,
         )
         start_time = time.time()
         results = classifier.classify(args.input, args.verbose)
@@ -123,6 +123,7 @@ def main(test=None):
         log += "".join(f"\t\t{model_path}\n" for model_path in tfidfs)
         log += "\tNeural net weights:\n"
         log += "".join(f"\t\t{nnet_weight}\n" for nnet_weight in nnet_weights)
+        log += f"\tStrands used: {'forward only' if args.single_strand else 'both (sequence and reverse complement)'}\n"
         log += f"\tHyperparameters:\n"
         for i, param in enumerate(params):
             log += f"\t\tStage {i}:\n"
@@ -244,17 +245,19 @@ def perform_test():
     params[0]["dim_out"] = 5
     params[1]["dim_out"] = 3
     data_template = "test/test_data/"
+    # The reference outputs were generated from the given strand only.
     classifier = Classification(
         min_len=fragment_len,
         nnet_weights=nnet_weights,
         params=params,
         tfidf=tfidfs,
+        both_strands=False,
     )
     tests_passed = 0
     for i, source_dataset in enumerate(
         ["archaea", "bacteria", "eukarya", "mitochondria", "plast"]
     ):
-        print(f"Testing file {i + 1}/5: {source_dataset + '_fr.fasta.gz'}")
+        print(f"Testing file {i + 1}/6: {source_dataset + '_fr.fasta.gz'}")
         fasta_fpath = pkg_resources.resource_filename(
             __name__, data_template + source_dataset + "_fr.fasta.gz"
         )
@@ -288,11 +291,52 @@ def perform_test():
         else:
             print("Test failed.")
         print()
-    print(f"Passed {tests_passed}/5 tests.")
-    if tests_passed == 5:
+    print(
+        "Testing file 6/6: orientation independence (archaea_fr.fasta.gz and its reverse complement)"
+    )
+    if test_both_strands(nnet_weights, params, tfidfs, fragment_len):
+        print("Test passed.")
+        tests_passed += 1
+    else:
+        print("Test failed.")
+    print()
+    print(f"Passed {tests_passed}/6 tests.")
+    if tests_passed == 6:
         print("Tests successful.")
     else:
         print("Tests failed.")
+
+
+def test_both_strands(nnet_weights, params, tfidfs, fragment_len):
+    """Check that, by default, a sequence and its reverse complement are classified the same way."""
+    import os
+    import tempfile
+    import pkg_resources
+    from Bio.SeqIO.FastaIO import SimpleFastaParser
+
+    from tiara.src.classification import Classification
+    from tiara.src.utilities import reverse_complement
+
+    classifier = Classification(
+        min_len=fragment_len,
+        nnet_weights=nnet_weights,
+        params=params,
+        tfidf=tfidfs,
+        both_strands=True,
+    )
+    fasta_fpath = pkg_resources.resource_filename(
+        __name__, "test/test_data/archaea_fr.fasta.gz"
+    )
+    with gzip.open(fasta_fpath, "rt") as handle:
+        records = list(SimpleFastaParser(handle))
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        rc_fpath = os.path.join(tmp_dir, "reverse_complement.fasta")
+        with open(rc_fpath, "w") as handle:
+            for desc, seq in records:
+                handle.write(f">{desc}\n{reverse_complement(seq)}\n")
+        forward = {r.desc: tuple(r.cls) for r in classifier.classify(fasta_fpath)}
+        reverse = {r.desc: tuple(r.cls) for r in classifier.classify(rc_fpath)}
+    return forward == reverse
 
 
 def parse_arguments():
@@ -378,6 +422,14 @@ def parse_arguments():
         "--verbose",
         action="store_true",
         help="""Whether to display some additional messages and progress bar during classification.""",
+    )
+
+    parser.add_argument(
+        "--single_strand",
+        action="store_true",
+        help="""Classify sequences using the given strand only, as in tiara <= 1.0.3.
+By default, the fragments of both a sequence and its reverse complement are used,
+so the result does not depend on the orientation of the sequence.""",
     )
 
     parser.add_argument(

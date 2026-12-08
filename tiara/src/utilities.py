@@ -123,6 +123,14 @@ def count_sequences(fasta_file: str) -> int:
     return n
 
 
+_COMPLEMENT = str.maketrans("ACGTNacgtn", "TGCANtgcan")
+
+
+def reverse_complement(sequence: str) -> str:
+    """Return the reverse complement of a nucleotide sequence (case is preserved, other characters are kept)."""
+    return sequence.translate(_COMPLEMENT)[::-1]
+
+
 def chop(sequence: str, fragment_len: int) -> List[str]:
     """Chop a whole sequence into subsequences of length fragment_len.
 
